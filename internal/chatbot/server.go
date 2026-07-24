@@ -6,15 +6,12 @@
 package chatbot
 
 import (
-	"context"
 	"embed"
 	"encoding/json"
 	"fmt"
 	"io/fs"
-	"log"
 	"net/http"
 	"strings"
-	"time"
 
 	"inference/internal/sdk"
 	"inference/internal/util"
@@ -26,16 +23,13 @@ var webFS embed.FS
 var systemPrompt = sdk.Message{Role: "system", Content: "You are a helpful, concise assistant."}
 
 type Server struct {
-	cfg    Config
-	ctx    *ContextStore
-	store  *Store
-	modelCatalog []modelOption // built once at startup from the providers
+	cfg   Config
+	ctx   *ContextStore
+	store *Store
 }
 
 func NewServer(cfg Config, store *Store) *Server {
-	s := &Server{cfg: cfg, ctx: NewContextStore(12), store: store}
-	s.modelCatalog = buildModelCatalog(cfg)
-	return s
+	return &Server{cfg: cfg, ctx: NewContextStore(12), store: store}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -131,59 +125,41 @@ type modelOption struct {
 	Label    string `json:"label"`
 }
 
-// buildModelCatalog asks each configured provider (once, at startup) for its
-// available models and returns the combined dropdown list. Providers without a
-// key are skipped; the configured default is always included.
-func buildModelCatalog(cfg Config) []modelOption {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-
-	out := []modelOption{}
-	for _, name := range sdk.AvailableProviders() {
-		key := cfg.KeyFor(name)
-		if name != "mock" && key == "" {
-			continue // no credentials -> can't list models
-		}
-		provider, err := sdk.GetProvider(name, key)
-		if err != nil {
-			continue
-		}
-		models, err := provider.Models(ctx)
-		if err != nil {
-			log.Printf("[models] skipping %s: %v", name, err)
-			continue
-		}
-		for _, m := range models {
-			out = append(out, modelOption{Provider: name, Model: m, Label: name + " · " + m})
-		}
-	}
-
-	// Guarantee the configured default is selectable even if its provider has no
-	// key or the API didn't return it.
-	if !containsModel(out, cfg.DefaultProvider, cfg.DefaultModel) {
-		out = append([]modelOption{{
-			Provider: cfg.DefaultProvider,
-			Model:    cfg.DefaultModel,
-			Label:    cfg.DefaultProvider + " · " + cfg.DefaultModel,
-		}}, out...)
-	}
-	log.Printf("[models] catalog has %d model(s)", len(out))
-	return out
+// modelCatalog is a fixed list of up to two free / low-cost models per provider.
+// (No live model-listing — edit this list to change what the UI offers.)
+var modelCatalog = []modelOption{
+	{"mock", "mock-1", "mock · mock-1"},
+	{"gemini", "gemini-3.6-flash", "Gemini · 3.6 Flash"},
+	{"gemini", "gemini-flash-latest", "Gemini · Flash (latest)"},
+	{"openai", "gpt-4o-mini", "OpenAI · gpt-4o-mini"},
+	{"openai", "gpt-4.1-mini", "OpenAI · gpt-4.1-mini"},
+	{"anthropic", "claude-3-5-haiku-latest", "Anthropic · Claude 3.5 Haiku"},
+	{"anthropic", "claude-3-5-sonnet-latest", "Anthropic · Claude 3.5 Sonnet"},
 }
 
-func containsModel(list []modelOption, provider, model string) bool {
-	for _, m := range list {
-		if m.Provider == provider && m.Model == model {
-			return true
-		}
-	}
-	return false
-}
-
-// models returns the catalog built at startup, plus the configured default.
+// models returns the fixed catalog, guaranteeing the configured default is
+// present (and pre-selected) even if it isn't in the list.
 func (s *Server) models(w http.ResponseWriter, _ *http.Request) {
+	list := make([]modelOption, len(modelCatalog))
+	copy(list, modelCatalog)
+
+	found := false
+	for _, m := range list {
+		if m.Provider == s.cfg.DefaultProvider && m.Model == s.cfg.DefaultModel {
+			found = true
+			break
+		}
+	}
+	if !found {
+		list = append([]modelOption{{
+			Provider: s.cfg.DefaultProvider,
+			Model:    s.cfg.DefaultModel,
+			Label:    s.cfg.DefaultProvider + " · " + s.cfg.DefaultModel,
+		}}, list...)
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
-		"models": s.modelCatalog,
+		"models": list,
 		"default": map[string]string{
 			"provider": s.cfg.DefaultProvider,
 			"model":    s.cfg.DefaultModel,
