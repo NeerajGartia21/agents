@@ -136,6 +136,7 @@ var modelCatalog = []modelOption{
 	{"anthropic", "claude-3-5-haiku-20241022", "Anthropic · Claude 3.5 Haiku"},
 	{"gemini", "gemini-2.0-flash", "Gemini · 2.0 Flash"},
 	{"gemini", "gemini-1.5-pro", "Gemini · 1.5 Pro"},
+	{"gemini", "gemini-3.6-flash", "Gemini · 3.6 flash"},
 }
 
 // models returns the dropdown catalog, guaranteeing the configured default is
