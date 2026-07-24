@@ -57,12 +57,6 @@ services:
           type: web
           name: ingestion
           envVarKey: RENDER_EXTERNAL_URL
-      # UI "Open metrics dashboard" link -> ingestion public URL + /dashboard.
-      - key: DASHBOARD_BASE_URL
-        fromService:
-          type: web
-          name: ingestion
-          envVarKey: RENDER_EXTERNAL_URL
       - key: DEFAULT_PROVIDER
         value: mock
       - key: DEFAULT_MODEL

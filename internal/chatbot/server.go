@@ -6,12 +6,15 @@
 package chatbot
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"log"
 	"net/http"
 	"strings"
+	"time"
 
 	"inference/internal/sdk"
 	"inference/internal/util"
@@ -23,13 +26,16 @@ var webFS embed.FS
 var systemPrompt = sdk.Message{Role: "system", Content: "You are a helpful, concise assistant."}
 
 type Server struct {
-	cfg   Config
-	ctx   *ContextStore
-	store *Store
+	cfg    Config
+	ctx    *ContextStore
+	store  *Store
+	modelCatalog []modelOption // built once at startup from the providers
 }
 
 func NewServer(cfg Config, store *Store) *Server {
-	return &Server{cfg: cfg, ctx: NewContextStore(12), store: store}
+	s := &Server{cfg: cfg, ctx: NewContextStore(12), store: store}
+	s.modelCatalog = buildModelCatalog(cfg)
+	return s
 }
 
 func (s *Server) Handler() http.Handler {
@@ -125,43 +131,59 @@ type modelOption struct {
 	Label    string `json:"label"`
 }
 
-// modelCatalog is the curated list of models offered in the UI. Extend as
-// needed; model names are examples and may change over time.
-var modelCatalog = []modelOption{
-	{"mock", "mock-1", "mock · mock-1"},
-	{"openai", "gpt-4.1", "OpenAI · gpt-4.1"},
-	{"openai", "gpt-4.1-mini", "OpenAI · gpt-4.1-mini"},
-	{"openai", "gpt-4o", "OpenAI · gpt-4o"},
-	{"anthropic", "claude-sonnet-4-20250514", "Anthropic · Claude Sonnet 4"},
-	{"anthropic", "claude-3-5-haiku-20241022", "Anthropic · Claude 3.5 Haiku"},
-	{"gemini", "gemini-2.0-flash", "Gemini · 2.0 Flash"},
-	{"gemini", "gemini-1.5-pro", "Gemini · 1.5 Pro"},
-	{"gemini", "gemini-3.6-flash", "Gemini · 3.6 flash"},
-}
+// buildModelCatalog asks each configured provider (once, at startup) for its
+// available models and returns the combined dropdown list. Providers without a
+// key are skipped; the configured default is always included.
+func buildModelCatalog(cfg Config) []modelOption {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
 
-// models returns the dropdown catalog, guaranteeing the configured default is
-// present (and pre-selected) even if it isn't in the static list.
-func (s *Server) models(w http.ResponseWriter, _ *http.Request) {
-	list := make([]modelOption, len(modelCatalog))
-	copy(list, modelCatalog)
-
-	found := false
-	for _, m := range list {
-		if m.Provider == s.cfg.DefaultProvider && m.Model == s.cfg.DefaultModel {
-			found = true
-			break
+	out := []modelOption{}
+	for _, name := range sdk.AvailableProviders() {
+		key := cfg.KeyFor(name)
+		if name != "mock" && key == "" {
+			continue // no credentials -> can't list models
+		}
+		provider, err := sdk.GetProvider(name, key)
+		if err != nil {
+			continue
+		}
+		models, err := provider.Models(ctx)
+		if err != nil {
+			log.Printf("[models] skipping %s: %v", name, err)
+			continue
+		}
+		for _, m := range models {
+			out = append(out, modelOption{Provider: name, Model: m, Label: name + " · " + m})
 		}
 	}
-	if !found {
-		list = append([]modelOption{{
-			Provider: s.cfg.DefaultProvider,
-			Model:    s.cfg.DefaultModel,
-			Label:    s.cfg.DefaultProvider + " · " + s.cfg.DefaultModel,
-		}}, list...)
-	}
 
+	// Guarantee the configured default is selectable even if its provider has no
+	// key or the API didn't return it.
+	if !containsModel(out, cfg.DefaultProvider, cfg.DefaultModel) {
+		out = append([]modelOption{{
+			Provider: cfg.DefaultProvider,
+			Model:    cfg.DefaultModel,
+			Label:    cfg.DefaultProvider + " · " + cfg.DefaultModel,
+		}}, out...)
+	}
+	log.Printf("[models] catalog has %d model(s)", len(out))
+	return out
+}
+
+func containsModel(list []modelOption, provider, model string) bool {
+	for _, m := range list {
+		if m.Provider == provider && m.Model == model {
+			return true
+		}
+	}
+	return false
+}
+
+// models returns the catalog built at startup, plus the configured default.
+func (s *Server) models(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
-		"models": list,
+		"models": s.modelCatalog,
 		"default": map[string]string{
 			"provider": s.cfg.DefaultProvider,
 			"model":    s.cfg.DefaultModel,

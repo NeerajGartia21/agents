@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 )
@@ -30,6 +31,8 @@ type Provider interface {
 	// Stream sends text chunks on out. It must not close out (the caller does).
 	// It should stop and return when ctx is cancelled.
 	Stream(ctx context.Context, model string, messages []Message, out chan<- string) error
+	// Models lists the model IDs available for this provider (fetched live).
+	Models(ctx context.Context) ([]string, error)
 }
 
 func httpPostJSON(ctx context.Context, url string, headers map[string]string, body any, timeout time.Duration) (*http.Response, error) {
@@ -46,6 +49,17 @@ func httpPostJSON(ctx context.Context, url string, headers map[string]string, bo
 		req.Header.Set(k, v)
 	}
 	return (&http.Client{Timeout: timeout}).Do(req)
+}
+
+func httpGetJSON(ctx context.Context, url string, headers map[string]string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	return (&http.Client{Timeout: providerTimeout}).Do(req)
 }
 
 // streamViaGenerate is the fallback for providers without real token streaming.
@@ -111,6 +125,10 @@ func (m mockProvider) Stream(ctx context.Context, model string, messages []Messa
 		}
 	}
 	return nil
+}
+
+func (mockProvider) Models(_ context.Context) ([]string, error) {
+	return []string{"mock-1"}, nil
 }
 
 // ---- OpenAI ----
@@ -204,6 +222,47 @@ func (p openAIProvider) Stream(ctx context.Context, model string, messages []Mes
 	return scanner.Err()
 }
 
+func (p openAIProvider) Models(ctx context.Context) ([]string, error) {
+	h, err := p.headers()
+	if err != nil {
+		return nil, err
+	}
+	resp, err := httpGetJSON(ctx, "https://api.openai.com/v1/models", h)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("openai error: %s", resp.Status)
+	}
+	var data struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, m := range data.Data {
+		if isOpenAIChatModel(m.ID) {
+			out = append(out, m.ID)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// isOpenAIChatModel keeps the (large) /v1/models list down to chat-capable ids.
+func isOpenAIChatModel(id string) bool {
+	for _, prefix := range []string{"gpt-", "chatgpt", "o1", "o3", "o4"} {
+		if strings.HasPrefix(id, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 // ---- Anthropic ----
 
 type anthropicProvider struct{ apiKey string }
@@ -263,6 +322,36 @@ func (p anthropicProvider) Generate(ctx context.Context, model string, messages 
 
 func (p anthropicProvider) Stream(ctx context.Context, model string, messages []Message, out chan<- string) error {
 	return streamViaGenerate(ctx, p, model, messages, out)
+}
+
+func (p anthropicProvider) Models(ctx context.Context) ([]string, error) {
+	if p.apiKey == "" {
+		return nil, fmt.Errorf("ANTHROPIC_API_KEY is not set")
+	}
+	resp, err := httpGetJSON(ctx, "https://api.anthropic.com/v1/models", map[string]string{
+		"x-api-key":         p.apiKey,
+		"anthropic-version": "2023-06-01",
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("anthropic error: %s", resp.Status)
+	}
+	var data struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(data.Data))
+	for _, m := range data.Data {
+		out = append(out, m.ID)
+	}
+	return out, nil
 }
 
 // ---- Gemini ----
@@ -335,6 +424,44 @@ func (p geminiProvider) Generate(ctx context.Context, model string, messages []M
 
 func (p geminiProvider) Stream(ctx context.Context, model string, messages []Message, out chan<- string) error {
 	return streamViaGenerate(ctx, p, model, messages, out)
+}
+
+func (p geminiProvider) Models(ctx context.Context) ([]string, error) {
+	if p.apiKey == "" {
+		return nil, fmt.Errorf("GEMINI_API_KEY is not set")
+	}
+	resp, err := httpGetJSON(ctx,
+		"https://generativelanguage.googleapis.com/v1beta/models?key="+p.apiKey, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("gemini error: %s", resp.Status)
+	}
+	var data struct {
+		Models []struct {
+			Name                       string   `json:"name"`
+			SupportedGenerationMethods []string `json:"supportedGenerationMethods"`
+		} `json:"models"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, m := range data.Models {
+		supported := false
+		for _, method := range m.SupportedGenerationMethods {
+			if method == "generateContent" {
+				supported = true
+				break
+			}
+		}
+		if supported {
+			out = append(out, strings.TrimPrefix(m.Name, "models/"))
+		}
+	}
+	return out, nil
 }
 
 // ---- Registry ----

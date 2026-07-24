@@ -207,14 +207,21 @@ function selectedModel() {
   return models[i] || {};
 }
 
-// loadConfig wires the dashboard link to the deployment's ingestion URL.
+// loadConfig wires the dashboard link to the deployment's dashboard URL, and
+// hides it when none is configured (e.g. no Grafana in that environment).
 async function loadConfig() {
   try {
     const res = await fetch("/api/config");
     const data = await res.json();
-    if (data.dashboard_url) el("dashboard-link").href = data.dashboard_url;
+    const link = el("dashboard-link");
+    if (data.dashboard_url) {
+      link.href = data.dashboard_url;
+      link.style.display = "";
+    } else {
+      link.style.display = "none";
+    }
   } catch (e) {
-    // fall back to the static href
+    // leave the link as-is
   }
 }
 
