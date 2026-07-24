@@ -349,7 +349,10 @@ func (p anthropicProvider) Models(ctx context.Context) ([]string, error) {
 	}
 	out := make([]string, 0, len(data.Data))
 	for _, m := range data.Data {
-		out = append(out, m.ID)
+		// Only Claude chat models (support the messages API + streaming).
+		if strings.HasPrefix(m.ID, "claude-") {
+			out = append(out, m.ID)
+		}
 	}
 	return out, nil
 }
@@ -450,14 +453,17 @@ func (p geminiProvider) Models(ctx context.Context) ([]string, error) {
 	}
 	var out []string
 	for _, m := range data.Models {
-		supported := false
+		hasText, hasStream := false, false
 		for _, method := range m.SupportedGenerationMethods {
-			if method == "generateContent" {
-				supported = true
-				break
+			switch method {
+			case "generateContent":
+				hasText = true
+			case "streamGenerateContent":
+				hasStream = true
 			}
 		}
-		if supported {
+		// Only text models that also support streaming.
+		if hasText && hasStream {
 			out = append(out, strings.TrimPrefix(m.Name, "models/"))
 		}
 	}
