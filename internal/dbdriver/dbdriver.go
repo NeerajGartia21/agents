@@ -5,9 +5,11 @@ package dbdriver
 
 import (
 	"database/sql"
+	"log"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	_ "github.com/lib/pq"
 	_ "modernc.org/sqlite"
@@ -42,10 +44,20 @@ func Open(envVar, defaultURL string) (*DB, error) {
 	if dialect == "sqlite" {
 		conn.SetMaxOpenConns(1) // avoid "database is locked"
 	}
-	if err := conn.Ping(); err != nil {
-		return nil, err
+
+	// Wait for the database to become reachable. On managed platforms (e.g.
+	// Render) the service can start before Postgres is accepting connections;
+	// a single Ping would then fail and crash the process ("exited early").
+	// The per-attempt log also surfaces the real error (SSL, auth, etc.).
+	var pingErr error
+	for attempt := 1; attempt <= 30; attempt++ {
+		if pingErr = conn.Ping(); pingErr == nil {
+			return &DB{Conn: conn, Dialect: dialect}, nil
+		}
+		log.Printf("[dbdriver] waiting for %s database (attempt %d/30): %v", dialect, attempt, pingErr)
+		time.Sleep(2 * time.Second)
 	}
-	return &DB{Conn: conn, Dialect: dialect}, nil
+	return nil, pingErr
 }
 
 // Rebind converts ? placeholders to $N for Postgres.
