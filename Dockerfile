@@ -16,3 +16,4 @@ WORKDIR /app
 COPY --from=build /out/chatbot /app/chatbot
 COPY --from=build /out/ingestion /app/ingestion
 EXPOSE 8000 8001
+CMD ["/app/chatbot"]
