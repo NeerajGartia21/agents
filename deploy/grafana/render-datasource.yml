@@ -1,0 +1,20 @@
+# Datasource for the Render-hosted Grafana. Values come from environment
+# variables (wired in render.yaml from the Postgres instance). GF_DS_HOST is
+# derived from the connection string by render-entrypoint.sh.
+apiVersion: 1
+
+datasources:
+  - name: LogsDB
+    uid: logsdb
+    type: postgres
+    access: proxy
+    url: ${GF_DS_HOST}
+    database: ${GF_DS_DATABASE}
+    user: ${GF_DS_USER}
+    secureJsonData:
+      password: ${GF_DS_PASSWORD}
+    jsonData:
+      sslmode: require
+      postgresVersion: 1600
+    isDefault: true
+    editable: true
