@@ -7,7 +7,6 @@ services:
       POSTGRES_DB: conversations
     volumes:
       - pgdata:/var/lib/postgresql/data
-      # Creates the second database (logs) on first startup.
       - ./deploy/postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U app -d conversations"]
@@ -39,6 +38,7 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      DASHBOARD_URL: http://localhost:3000/d/inference
     depends_on:
       db:
         condition: service_healthy
@@ -46,6 +46,23 @@ services:
         condition: service_started
     ports:
       - "8000:8000"
+
+  # Metrics dashboard. Datasource + dashboard are provisioned from deploy/grafana.
+  grafana:
+    image: grafana/grafana:11.3.0
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
 
 volumes:
   pgdata:

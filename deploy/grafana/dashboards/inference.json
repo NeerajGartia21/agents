@@ -1,0 +1,116 @@
+{
+  "uid": "inference",
+  "title": "LLM Inference",
+  "editable": true,
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "time": { "from": "now-6h", "to": "now" },
+  "timezone": "browser",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Total requests",
+      "datasource": { "type": "postgres", "uid": "logsdb" },
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none", "textMode": "auto" },
+      "targets": [
+        { "refId": "A", "format": "table", "rawQuery": true, "datasource": { "type": "postgres", "uid": "logsdb" },
+          "rawSql": "SELECT count(*) AS \"Total requests\" FROM inference_logs WHERE $__timeFilter(created_at::timestamptz)" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Error rate",
+      "datasource": { "type": "postgres", "uid": "logsdb" },
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "percent", "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 5 } ] } }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none", "textMode": "auto" },
+      "targets": [
+        { "refId": "A", "format": "table", "rawQuery": true, "datasource": { "type": "postgres", "uid": "logsdb" },
+          "rawSql": "SELECT round(100.0 * count(*) FILTER (WHERE status = 'error') / NULLIF(count(*),0), 2) AS \"Error rate\" FROM inference_logs WHERE $__timeFilter(created_at::timestamptz)" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Avg latency",
+      "datasource": { "type": "postgres", "uid": "logsdb" },
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "ms" }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none", "textMode": "auto" },
+      "targets": [
+        { "refId": "A", "format": "table", "rawQuery": true, "datasource": { "type": "postgres", "uid": "logsdb" },
+          "rawSql": "SELECT round(avg(latency_ms)::numeric, 1) AS \"Avg latency\" FROM inference_logs WHERE status <> 'error' AND $__timeFilter(created_at::timestamptz)" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "p95 latency",
+      "datasource": { "type": "postgres", "uid": "logsdb" },
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "ms" }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "none", "textMode": "auto" },
+      "targets": [
+        { "refId": "A", "format": "table", "rawQuery": true, "datasource": { "type": "postgres", "uid": "logsdb" },
+          "rawSql": "SELECT round(percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms)::numeric, 1) AS \"p95 latency\" FROM inference_logs WHERE status <> 'error' AND $__timeFilter(created_at::timestamptz)" }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Requests over time",
+      "datasource": { "type": "postgres", "uid": "logsdb" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "fieldConfig": { "defaults": { "unit": "short", "custom": { "drawStyle": "bars", "fillOpacity": 40, "lineWidth": 1 } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "refId": "A", "format": "time_series", "rawQuery": true, "datasource": { "type": "postgres", "uid": "logsdb" },
+          "rawSql": "SELECT $__timeGroup(created_at::timestamptz, $__interval) AS time, count(*) AS requests FROM inference_logs WHERE $__timeFilter(created_at::timestamptz) GROUP BY 1 ORDER BY 1" }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Latency over time",
+      "datasource": { "type": "postgres", "uid": "logsdb" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "fieldConfig": { "defaults": { "unit": "ms", "custom": { "drawStyle": "line", "fillOpacity": 10, "lineWidth": 2 } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "refId": "A", "format": "time_series", "rawQuery": true, "datasource": { "type": "postgres", "uid": "logsdb" },
+          "rawSql": "SELECT $__timeGroup(created_at::timestamptz, $__interval) AS time, avg(latency_ms) AS \"avg ms\", percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS \"p95 ms\" FROM inference_logs WHERE status <> 'error' AND $__timeFilter(created_at::timestamptz) GROUP BY 1 ORDER BY 1" }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Total tokens",
+      "datasource": { "type": "postgres", "uid": "logsdb" },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 12 },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "colorMode": "value", "graphMode": "area", "textMode": "auto" },
+      "targets": [
+        { "refId": "A", "format": "table", "rawQuery": true, "datasource": { "type": "postgres", "uid": "logsdb" },
+          "rawSql": "SELECT COALESCE(sum(total_tokens),0) AS \"Total tokens\" FROM inference_logs WHERE $__timeFilter(created_at::timestamptz)" }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "piechart",
+      "title": "Requests by provider",
+      "datasource": { "type": "postgres", "uid": "logsdb" },
+      "gridPos": { "h": 8, "w": 16, "x": 8, "y": 12 },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": true }, "pieType": "pie", "legend": { "displayMode": "list", "placement": "right", "values": ["value"] } },
+      "targets": [
+        { "refId": "A", "format": "table", "rawQuery": true, "datasource": { "type": "postgres", "uid": "logsdb" },
+          "rawSql": "SELECT provider, count(*) AS value FROM inference_logs WHERE $__timeFilter(created_at::timestamptz) GROUP BY provider ORDER BY value DESC" }
+      ]
+    }
+  ]
+}

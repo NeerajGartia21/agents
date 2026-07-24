@@ -9,14 +9,10 @@
 package ingestion
 
 import (
-	"embed"
 	"encoding/json"
 	"log"
 	"net/http"
 )
-
-//go:embed web
-var webFS embed.FS
 
 // Server wires the store, the event queue, and the HTTP handlers together.
 type Server struct {
@@ -44,8 +40,6 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", s.health)
 	mux.HandleFunc("POST /logs", s.ingest)
-	mux.HandleFunc("GET /stats", s.stats)
-	mux.HandleFunc("GET /dashboard", s.dashboard)
 	return mux
 }
 
@@ -74,23 +68,4 @@ func (s *Server) ingest(w http.ResponseWriter, r *http.Request) {
 	}
 	s.queue <- p // enqueue and return fast
 	writeJSON(w, http.StatusAccepted, map[string]any{"accepted": true, "event_id": p.EventID})
-}
-
-func (s *Server) stats(w http.ResponseWriter, _ *http.Request) {
-	data, err := s.store.Stats()
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, data)
-}
-
-func (s *Server) dashboard(w http.ResponseWriter, _ *http.Request) {
-	page, err := webFS.ReadFile("web/dashboard.html")
-	if err != nil {
-		http.Error(w, "dashboard not found", http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = w.Write(page)
 }

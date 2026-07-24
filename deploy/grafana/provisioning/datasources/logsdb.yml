@@ -1,0 +1,19 @@
+# Grafana datasource — points at the ingestion "logs" Postgres database.
+# Provisioned automatically on startup (no manual setup).
+apiVersion: 1
+
+datasources:
+  - name: LogsDB
+    uid: logsdb
+    type: postgres
+    access: proxy
+    url: db:5432
+    database: logs
+    user: app
+    secureJsonData:
+      password: app
+    jsonData:
+      sslmode: disable
+      postgresVersion: 1600
+    isDefault: true
+    editable: true

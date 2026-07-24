@@ -24,8 +24,7 @@ func env(key, def string) string {
 }
 
 // dashboardURL resolves the public metrics-dashboard link shown in the UI.
-// On Render, DASHBOARD_BASE_URL is wired to the ingestion service's public URL,
-// to which we append /dashboard.
+// Points at Grafana (provisioned via docker compose); override with DASHBOARD_URL.
 func dashboardURL() string {
 	if v := os.Getenv("DASHBOARD_URL"); v != "" {
 		return v
@@ -33,7 +32,7 @@ func dashboardURL() string {
 	if base := os.Getenv("DASHBOARD_BASE_URL"); base != "" {
 		return strings.TrimRight(base, "/") + "/dashboard"
 	}
-	return "http://localhost:8001/dashboard"
+	return "http://localhost:3000/d/inference"
 }
 
 func LoadConfig() Config {
