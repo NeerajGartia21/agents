@@ -56,6 +56,16 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+// userID reads the caller's id from the X-User-Id header (a lightweight,
+// per-browser identity). Conversations are scoped to it. Falls back to
+// "anonymous" when the header is absent.
+func userID(r *http.Request) string {
+	if id := r.Header.Get("X-User-Id"); id != "" {
+		return id
+	}
+	return "anonymous"
+}
+
 type chatRequest struct {
 	SessionID string `json:"session_id"`
 	Message   string `json:"message"`
@@ -70,15 +80,19 @@ func (s *Server) makeClient(provider, model string) (*sdk.Client, error) {
 	if model == "" {
 		model = s.cfg.DefaultModel
 	}
-	return sdk.NewClient(provider, model, s.cfg.KeyFor(provider), s.cfg.IngestionURL)
+	key := s.cfg.KeyFor(provider)
+	if provider != "mock" && key == "" {
+		return nil, fmt.Errorf("No API key added for %s. Try the Gemini models.", provider)
+	}
+	return sdk.NewClient(provider, model, key, s.cfg.IngestionURL)
 }
 
 // hydrate reloads prior messages from the conversations DB into local context.
-func (s *Server) hydrate(sessionID string) {
+func (s *Server) hydrate(userID, sessionID string) {
 	if s.ctx.Has(sessionID) {
 		return
 	}
-	detail, err := s.store.GetConversation(sessionID)
+	detail, err := s.store.GetConversation(sessionID, userID)
 	if err != nil || detail == nil {
 		return
 	}
@@ -178,7 +192,8 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		sessionID = util.UUID()
 	}
 
-	s.hydrate(sessionID)
+	uid := userID(r)
+	s.hydrate(uid, sessionID)
 	history := s.ctx.Get(sessionID)
 	messages := append([]sdk.Message{systemPrompt}, history...)
 	messages = append(messages, sdk.Message{Role: "user", Content: body.Message})
@@ -191,13 +206,13 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	reply, log, err := client.Chat(r.Context(), sessionID, messages)
 	if err != nil {
 		// Persist the user's turn so the conversation still appears in the list.
-		_ = s.store.SaveTurn(sessionID, body.Message, "", "error")
+		_ = s.store.SaveTurn(uid, sessionID, body.Message, "", "error")
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error(), "session_id": sessionID})
 		return
 	}
 	s.ctx.Append(sessionID, "user", body.Message)
 	s.ctx.Append(sessionID, "assistant", reply)
-	_ = s.store.SaveTurn(sessionID, body.Message, reply, "success")
+	_ = s.store.SaveTurn(uid, sessionID, body.Message, reply, "success")
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"session_id": sessionID,
@@ -222,7 +237,8 @@ func (s *Server) chatStream(w http.ResponseWriter, r *http.Request) {
 		sessionID = util.UUID()
 	}
 
-	s.hydrate(sessionID)
+	uid := userID(r)
+	s.hydrate(uid, sessionID)
 	history := s.ctx.Get(sessionID)
 	messages := append([]sdk.Message{systemPrompt}, history...)
 	messages = append(messages, sdk.Message{Role: "user", Content: body.Message})
@@ -270,12 +286,12 @@ func (s *Server) chatStream(w http.ResponseWriter, r *http.Request) {
 	}
 	s.ctx.Append(sessionID, "user", body.Message)
 	s.ctx.Append(sessionID, "assistant", full.String())
-	_ = s.store.SaveTurn(sessionID, body.Message, full.String(), "success")
+	_ = s.store.SaveTurn(uid, sessionID, body.Message, full.String(), "success")
 	send(map[string]any{"type": "done"})
 }
 
-func (s *Server) listConversations(w http.ResponseWriter, _ *http.Request) {
-	items, err := s.store.ListConversations()
+func (s *Server) listConversations(w http.ResponseWriter, r *http.Request) {
+	items, err := s.store.ListConversations(userID(r))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -284,7 +300,7 @@ func (s *Server) listConversations(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) getConversation(w http.ResponseWriter, r *http.Request) {
-	detail, err := s.store.GetConversation(r.PathValue("id"))
+	detail, err := s.store.GetConversation(r.PathValue("id"), userID(r))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -299,7 +315,7 @@ func (s *Server) getConversation(w http.ResponseWriter, r *http.Request) {
 func (s *Server) cancelConversation(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	s.ctx.Drop(id) // forget local context too
-	ok, err := s.store.CancelConversation(id)
+	ok, err := s.store.CancelConversation(id, userID(r))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return

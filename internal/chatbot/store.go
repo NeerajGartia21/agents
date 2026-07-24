@@ -51,7 +51,8 @@ func OpenStore() (*Store, error) {
 
 // SaveTurn upserts the conversation and appends the user + assistant messages.
 // Content is PII-redacted before being persisted, so raw PII is never stored.
-func (s *Store) SaveTurn(sessionID, userText, assistantText, status string) error {
+// The conversation is owned by userID so it only shows for that caller.
+func (s *Store) SaveTurn(userID, sessionID, userText, assistantText, status string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -66,8 +67,8 @@ func (s *Store) SaveTurn(sessionID, userText, assistantText, status string) erro
 			title = title[:60]
 		}
 		if _, err := s.db.Conn.Exec(s.db.Rebind(
-			`INSERT INTO conversations (id,title,status,created_at,updated_at) VALUES (?,?,?,?,?)`),
-			sessionID, title, "active", util.NowISO(), util.NowISO()); err != nil {
+			`INSERT INTO conversations (id,user_id,title,status,created_at,updated_at) VALUES (?,?,?,?,?,?)`),
+			sessionID, userID, title, "active", util.NowISO(), util.NowISO()); err != nil {
 			return err
 		}
 	} else if err != nil {
@@ -96,16 +97,17 @@ func (s *Store) SaveTurn(sessionID, userText, assistantText, status string) erro
 	return nil
 }
 
-// ListConversations returns all conversations, newest first.
-func (s *Store) ListConversations() ([]ConversationSummary, error) {
+// ListConversations returns a single user's conversations, newest first.
+func (s *Store) ListConversations(userID string) ([]ConversationSummary, error) {
 	// Single query with a LEFT JOIN so we never run a nested query while the
 	// outer result set is open (which would deadlock on SQLite's single conn).
-	rows, err := s.db.Conn.Query(
+	rows, err := s.db.Conn.Query(s.db.Rebind(
 		`SELECT c.id, c.title, c.status, c.updated_at, COUNT(m.id)
 		 FROM conversations c
 		 LEFT JOIN messages m ON m.conversation_id = c.id
+		 WHERE c.user_id = ?
 		 GROUP BY c.id, c.title, c.status, c.updated_at
-		 ORDER BY c.updated_at DESC`)
+		 ORDER BY c.updated_at DESC`), userID)
 	if err != nil {
 		return nil, err
 	}
@@ -122,10 +124,11 @@ func (s *Store) ListConversations() ([]ConversationSummary, error) {
 	return out, rows.Err()
 }
 
-// GetConversation returns a conversation with its messages, or nil if missing.
-func (s *Store) GetConversation(id string) (*ConversationDetail, error) {
+// GetConversation returns a conversation with its messages, or nil if it is
+// missing or not owned by userID (so ids can't be opened across users).
+func (s *Store) GetConversation(id, userID string) (*ConversationDetail, error) {
 	var detail ConversationDetail
-	err := s.db.Conn.QueryRow(s.db.Rebind(`SELECT id,title,status FROM conversations WHERE id = ?`), id).
+	err := s.db.Conn.QueryRow(s.db.Rebind(`SELECT id,title,status FROM conversations WHERE id = ? AND user_id = ?`), id, userID).
 		Scan(&detail.ID, &detail.Title, &detail.Status)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -151,11 +154,12 @@ func (s *Store) GetConversation(id string) (*ConversationDetail, error) {
 	return &detail, rows.Err()
 }
 
-// CancelConversation marks a conversation cancelled. Returns false if not found.
-func (s *Store) CancelConversation(id string) (bool, error) {
+// CancelConversation marks a conversation cancelled. Returns false if it is not
+// found or not owned by userID.
+func (s *Store) CancelConversation(id, userID string) (bool, error) {
 	res, err := s.db.Conn.Exec(s.db.Rebind(
-		`UPDATE conversations SET status='cancelled', updated_at=? WHERE id=?`),
-		util.NowISO(), id)
+		`UPDATE conversations SET status='cancelled', updated_at=? WHERE id=? AND user_id=?`),
+		util.NowISO(), id, userID)
 	if err != nil {
 		return false, err
 	}

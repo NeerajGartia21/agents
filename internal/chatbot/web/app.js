@@ -11,6 +11,17 @@ let abortController = null; // controls the in-flight streaming request
 let pendingMessage = null; // last user message, kept so Resume can retry it
 let models = []; // model catalog for the dropdown
 
+// A per-browser id kept in localStorage. Sent as X-User-Id so each browser only
+// sees its own conversations. (Lightweight identity, not real auth.)
+const USER_ID = (() => {
+  let id = localStorage.getItem("user_id");
+  if (!id) {
+    id = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random();
+    localStorage.setItem("user_id", id);
+  }
+  return id;
+})();
+
 // ---- Rendering helpers ----
 
 // renderMarkdown turns model output into sanitized HTML. Assistant replies are
@@ -58,7 +69,7 @@ function setCanResume(on) {
 
 async function loadConversations() {
   try {
-    const res = await fetch("/api/conversations");
+    const res = await fetch("/api/conversations", { headers: { "X-User-Id": USER_ID } });
     const data = await res.json();
     convoList.innerHTML = "";
     (data.conversations || []).forEach((c) => {
@@ -76,7 +87,7 @@ async function loadConversations() {
 }
 
 async function openConversation(id) {
-  const res = await fetch(`/api/conversations/${id}`);
+  const res = await fetch(`/api/conversations/${id}`, { headers: { "X-User-Id": USER_ID } });
   if (!res.ok) return;
   const data = await res.json();
   sessionId = id;
@@ -121,10 +132,16 @@ async function stream(message) {
   try {
     const res = await fetch("/api/chat/stream", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-User-Id": USER_ID },
       body: JSON.stringify(payload(message)),
       signal: abortController.signal,
     });
+
+    // Pre-stream failures (e.g. missing API key) come back as JSON, not SSE.
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || `Request failed (${res.status})`);
+    }
 
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -153,13 +170,32 @@ async function stream(message) {
     if (err.name === "AbortError") {
       setCanResume(true); // Resume can restart this request from scratch
     } else {
-      addMessage("assistant", `Error: ${err.message}`);
+      showToast(err.message);
     }
   } finally {
     setStreaming(false);
     abortController = null;
     loadConversations();
   }
+}
+
+// Show a transient toast in the top-right corner.
+function showToast(message, type = "error") {
+  let container = document.getElementById("toast-container");
+  if (!container) {
+    container = document.createElement("div");
+    container.id = "toast-container";
+    document.body.appendChild(container);
+  }
+  const toast = document.createElement("div");
+  toast.className = `toast toast-${type}`;
+  toast.textContent = message;
+  container.appendChild(toast);
+  requestAnimationFrame(() => toast.classList.add("show")); // trigger fade-in
+  setTimeout(() => {
+    toast.classList.remove("show");
+    setTimeout(() => toast.remove(), 300); // remove after fade-out
+  }, 4000);
 }
 
 // Cancel: abort the current LLM request. The server sees the dropped

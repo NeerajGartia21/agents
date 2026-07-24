@@ -2,6 +2,7 @@
 -- Apply locally with:  sqlite3 conversations.db < deploy/schema/conversations.sql
 CREATE TABLE IF NOT EXISTS conversations (
     id         TEXT PRIMARY KEY,
+    user_id    TEXT,
     title      TEXT,
     status     TEXT,
     created_at TEXT,
@@ -17,3 +18,4 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 
 CREATE INDEX IF NOT EXISTS idx_msg_conv ON messages(conversation_id);
+CREATE INDEX IF NOT EXISTS idx_conversations_user ON conversations(user_id, updated_at);
