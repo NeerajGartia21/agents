@@ -280,6 +280,7 @@ because the cancelled turn left no state lying around.
   limit.
 
 ## What I'd improve with more time
+- For now there is no authentication and a random UUID is generated on client side and used as UserID. A authentication system can be added.
 - A durable broker (Kafka or Redis Streams) plus a persistent local buffer in
   the SDK, for guaranteed delivery and retries.
 - Pagination for the conversation list and message fetch (keyset or `LIMIT`),
