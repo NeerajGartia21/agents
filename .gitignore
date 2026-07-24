@@ -1,0 +1,5 @@
+# Binaries / local DB
+/chatbot
+/ingestion
+*.db
+.env

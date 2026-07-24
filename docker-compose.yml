@@ -1,0 +1,51 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: conversations
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Creates the second database (logs) on first startup.
+      - ./deploy/postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d conversations"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  ingestion:
+    build: .
+    command: ["/app/ingestion"]
+    environment:
+      PORT: "8001"
+      LOGS_DATABASE_URL: postgres://app:app@db:5432/logs?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8001:8001"
+
+  chatbot:
+    build: .
+    command: ["/app/chatbot"]
+    environment:
+      PORT: "8000"
+      INGESTION_URL: http://ingestion:8001
+      CONVERSATIONS_DATABASE_URL: postgres://app:app@db:5432/conversations?sslmode=disable
+      DEFAULT_PROVIDER: ${DEFAULT_PROVIDER:-mock}
+      DEFAULT_MODEL: ${DEFAULT_MODEL:-mock-1}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+      ingestion:
+        condition: service_started
+    ports:
+      - "8000:8000"
+
+volumes:
+  pgdata:

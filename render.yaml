@@ -1,0 +1,76 @@
+# Render Blueprint — Render builds the image from the Dockerfile and deploys the
+# chatbot + ingestion services plus a Postgres database.
+#
+# Setup:
+#   1. Push this repo to GitHub.
+#   2. Render Dashboard → New → Blueprint → select this repo.
+#   3. When prompted, paste your API key(s) (skip for the mock provider).
+#   4. First deploy hits missing tables — provision the schema once
+#      (see "Deploying to Render" in the README), then trigger a redeploy.
+#
+# Notes:
+#   - Free web services can't RECEIVE private-network traffic, so the chatbot
+#     talks to ingestion over its public URL (RENDER_EXTERNAL_URL). To lock the
+#     ingestion API down, move it to a paid private service (type: pserv) and
+#     switch INGESTION_URL to its private address.
+#   - Both DB URLs point at the same Postgres instance (conversations and logs
+#     tables don't collide). For true isolation, add a second Render Postgres
+#     and point LOGS_DATABASE_URL at it.
+
+databases:
+  - name: inference-db
+    databaseName: inference
+    user: app
+    plan: free
+
+services:
+  # ---- Ingestion service (logs + dashboard) ----
+  - type: web
+    name: ingestion
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerCommand: /app/ingestion
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: LOGS_DATABASE_URL
+        fromDatabase:
+          name: inference-db
+          property: connectionString
+
+  # ---- Chatbot service (UI + chat API) ----
+  - type: web
+    name: chatbot
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerCommand: /app/chatbot
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: CONVERSATIONS_DATABASE_URL
+        fromDatabase:
+          name: inference-db
+          property: connectionString
+      # Reach ingestion over its public URL (free tier can't do private inbound).
+      - key: INGESTION_URL
+        fromService:
+          type: web
+          name: ingestion
+          envVarKey: RENDER_EXTERNAL_URL
+      # UI "Open metrics dashboard" link -> ingestion public URL + /dashboard.
+      - key: DASHBOARD_BASE_URL
+        fromService:
+          type: web
+          name: ingestion
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: DEFAULT_PROVIDER
+        value: mock
+      - key: DEFAULT_MODEL
+        value: mock-1
+      # Secrets — prompted in the dashboard, never committed.
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false

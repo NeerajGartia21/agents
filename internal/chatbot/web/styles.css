@@ -1,0 +1,97 @@
+:root {
+  --bg: #0f1117;
+  --panel: #171a23;
+  --panel-2: #1f2430;
+  --border: #2a2f3d;
+  --text: #e6e8ee;
+  --muted: #8b93a7;
+  --accent: #5b8cff;
+  --danger: #ff5b6e;
+  --user: #2b3550;
+  --assistant: #202634;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  height: 100vh;
+}
+
+.app { display: flex; height: 100vh; }
+
+/* Sidebar */
+.sidebar {
+  width: 280px;
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+}
+.sidebar-head { display: flex; align-items: center; justify-content: space-between; }
+.sidebar-head h2 { font-size: 15px; margin: 0; }
+.sidebar-head button {
+  width: 30px; height: 30px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--panel-2);
+  color: var(--text); font-size: 18px; cursor: pointer;
+}
+.conversation-list { list-style: none; padding: 0; margin: 16px 0; flex: 1; overflow-y: auto; }
+.conversation-list li {
+  padding: 10px 12px; border-radius: 8px; margin-bottom: 6px;
+  cursor: pointer; border: 1px solid transparent; background: var(--panel-2);
+}
+.conversation-list li:hover { border-color: var(--border); }
+.conversation-list li.active { border-color: var(--accent); }
+.conversation-list .title { font-size: 13px; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.conversation-list .sub { font-size: 11px; color: var(--muted); }
+.conversation-list .cancelled { color: var(--danger); }
+.dashboard-link { color: var(--accent); font-size: 12px; text-decoration: none; }
+
+/* Chat */
+.chat { flex: 1; display: flex; flex-direction: column; }
+.chat-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 20px; border-bottom: 1px solid var(--border); background: var(--panel);
+}
+.controls { display: flex; gap: 8px; align-items: center; }
+.controls select, .controls input[type=text] {
+  background: var(--panel-2); color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; font-size: 13px;
+}
+.stream-toggle { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 4px; }
+.meta { display: flex; align-items: center; gap: 10px; }
+.badge { font-size: 12px; color: var(--muted); }
+.badge.cancelled { color: var(--danger); }
+
+.messages { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+.msg { max-width: 70%; padding: 10px 14px; border-radius: 12px; line-height: 1.45; }
+.msg.user { align-self: flex-end; background: var(--user); }
+.msg.assistant { align-self: flex-start; background: var(--assistant); }
+.msg .role { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+
+/* User text is literal (preserve line breaks); assistant is rendered Markdown. */
+.msg.user .body { white-space: pre-wrap; }
+.msg .body > *:first-child { margin-top: 0; }
+.msg .body > *:last-child { margin-bottom: 0; }
+.msg .body p { margin: 0 0 8px; }
+.msg .body pre { background: #0d1017; border: 1px solid var(--border); border-radius: 8px; padding: 10px; overflow-x: auto; }
+.msg .body code { background: #0d1017; padding: 1px 5px; border-radius: 4px; font-size: 0.9em; }
+.msg .body pre code { background: none; padding: 0; }
+.msg .body ul, .msg .body ol { margin: 4px 0; padding-left: 20px; }
+.msg .body a { color: var(--accent); }
+
+.last-log { padding: 4px 20px; font-size: 12px; color: var(--muted); }
+
+.chat-form { display: flex; gap: 8px; padding: 16px 20px; border-top: 1px solid var(--border); background: var(--panel); }
+.chat-form input { flex: 1; padding: 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font-size: 14px; }
+.chat-form button, .meta button {
+  padding: 10px 18px; border-radius: 10px; border: none;
+  background: var(--accent); color: white; font-weight: 600; cursor: pointer;
+}
+.meta button { padding: 6px 12px; font-size: 12px; }
+button.danger { background: transparent; color: var(--danger); border: 1px solid var(--danger); }
+button:disabled { opacity: 0.4; cursor: not-allowed; }

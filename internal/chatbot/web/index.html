@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LLM Chatbot (Go)</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
+</head>
+<body>
+  <div class="app">
+    <!-- Sidebar: conversation management -->
+    <aside class="sidebar">
+      <div class="sidebar-head">
+        <h2>Conversations</h2>
+        <button id="new-chat" title="New conversation">+</button>
+      </div>
+      <ul id="conversation-list" class="conversation-list"></ul>
+      <a id="dashboard-link" class="dashboard-link" href="#" target="_blank">
+        Open metrics dashboard →
+      </a>
+    </aside>
+
+    <!-- Main chat panel -->
+    <main class="chat">
+      <header class="chat-head">
+        <div class="controls">
+          <select id="model-select" title="Model (provider)"></select>
+        </div>
+        <div class="meta">
+          <span id="status-badge" class="badge"></span>
+          <button id="resume-chat" disabled>Resume</button>
+          <button id="cancel-chat" class="danger" disabled>Cancel</button>
+        </div>
+      </header>
+
+      <div id="messages" class="messages"></div>
+      <div id="last-log" class="last-log"></div>
+
+      <form id="chat-form" class="chat-form">
+        <input id="input" type="text" placeholder="Type a message…" autocomplete="off" />
+        <button id="send-btn" type="submit">Send</button>
+      </form>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

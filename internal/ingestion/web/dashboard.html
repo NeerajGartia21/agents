@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Inference Metrics (Go)</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    body { margin: 0; font-family: -apple-system, Segoe UI, Roboto, sans-serif; background: #0f1117; color: #e6e8ee; padding: 24px; }
+    h1 { font-size: 20px; }
+    .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; margin: 20px 0; }
+    .kpi { background: #171a23; border: 1px solid #2a2f3d; border-radius: 12px; padding: 16px; }
+    .kpi .label { font-size: 12px; color: #8b93a7; }
+    .kpi .value { font-size: 24px; font-weight: 700; margin-top: 6px; }
+    .charts { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
+    .card { background: #171a23; border: 1px solid #2a2f3d; border-radius: 12px; padding: 16px; }
+    .card h3 { font-size: 14px; margin: 0 0 12px; color: #8b93a7; }
+  </style>
+</head>
+<body>
+  <h1>Inference Metrics</h1>
+
+  <div class="kpis">
+    <div class="kpi"><div class="label">Total requests</div><div class="value" id="k-total">0</div></div>
+    <div class="kpi"><div class="label">Error rate</div><div class="value" id="k-error">0%</div></div>
+    <div class="kpi"><div class="label">Avg latency</div><div class="value" id="k-avg">0 ms</div></div>
+    <div class="kpi"><div class="label">p95 latency</div><div class="value" id="k-p95">0 ms</div></div>
+    <div class="kpi"><div class="label">Total tokens</div><div class="value" id="k-tokens">0</div></div>
+  </div>
+
+  <div class="charts">
+    <div class="card"><h3>Latency (recent requests, ms)</h3><canvas id="latency-chart" height="120"></canvas></div>
+    <div class="card"><h3>Requests by provider</h3><canvas id="provider-chart" height="120"></canvas></div>
+  </div>
+
+  <script>
+    let latencyChart, providerChart;
+
+    function initCharts() {
+      const common = { plugins: { legend: { display: false } }, scales: { x: { ticks: { color: "#8b93a7" } }, y: { ticks: { color: "#8b93a7" } } } };
+      latencyChart = new Chart(document.getElementById("latency-chart"), {
+        type: "line",
+        data: { labels: [], datasets: [{ data: [], borderColor: "#5b8cff", tension: 0.3, pointRadius: 0 }] },
+        options: common,
+      });
+      providerChart = new Chart(document.getElementById("provider-chart"), {
+        type: "bar",
+        data: { labels: [], datasets: [{ data: [], backgroundColor: "#5b8cff" }] },
+        options: common,
+      });
+    }
+
+    async function refresh() {
+      const res = await fetch("/stats");
+      const data = await res.json();
+      const k = data.kpis;
+      document.getElementById("k-total").textContent = k.total_requests;
+      document.getElementById("k-error").textContent = (k.error_rate * 100).toFixed(1) + "%";
+      document.getElementById("k-avg").textContent = k.avg_latency_ms + " ms";
+      document.getElementById("k-p95").textContent = k.p95_latency_ms + " ms";
+      document.getElementById("k-tokens").textContent = k.total_tokens;
+
+      latencyChart.data.labels = data.recent.map((_, i) => i + 1);
+      latencyChart.data.datasets[0].data = data.recent.map((r) => r.latency_ms);
+      latencyChart.update();
+
+      const bp = data.by_provider || {};
+      providerChart.data.labels = Object.keys(bp);
+      providerChart.data.datasets[0].data = Object.values(bp);
+      providerChart.update();
+    }
+
+    initCharts();
+    refresh();
+    setInterval(refresh, 3000);
+  </script>
+</body>
+</html>
